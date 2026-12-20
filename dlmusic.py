@@ -14,7 +14,7 @@ Dùng:
   python3 dlmusic.py -o hq --dry-run       # chỉ in lựa chọn, không tải
   python3 dlmusic.py --selftest            # tự kiểm tra logic lọc (offline)
 """
-import argparse, base64, difflib, json, math, re, shutil, subprocess, sys, tempfile, unicodedata, urllib.request
+import argparse, base64, difflib, json, math, re, shutil, subprocess, sys, tempfile, time, unicodedata, urllib.request
 from pathlib import Path
 
 import mutagen
@@ -23,8 +23,10 @@ from mutagen.oggopus import OggOpus
 
 AUDIO_EXT = {".ogg", ".opus", ".m4a", ".mp3", ".flac", ".wav", ".aac"}
 BITRATE = "165k"  # đích ~165kbps; opus nguồn >=160k thì copy nguyên (không transcode)
+# shortcut: hãng đĩa chưa tick xanh phải khai báo tay trong LABELS, khai báo thêm khi gặp hãng chính thức khác
+LABELS = {"sinderlyn records"}
 # bản phái sinh / không chính chủ
-JUNK = re.compile(r"(karaoke|instrumental|voiceless|no vocal|lyric|slowed|reverb|sped ?up|nightcore|8d audio|type beat|1 ?hour|\bloop\b|mixtape|compilation|tutorial|reaction|interview|podcast|\bcover\b|\bmelody\b|\bremix\b|\bai\b|\bbeat\b|\bacapella\b|\blive\b|\bsession\b|\bacoustic\b|\bdemo\b|alt version|alternate version|lo.?fi|chill version|piano cover|reupload|fan made|fanmade|extended)", re.I)
+JUNK = re.compile(r"(karaoke|instrumental|voiceless|no vocal|lyric|slowed|reverb|sped ?up|nightcore|8d audio|type beat|1 ?hour|\bloop\b|mixtape|compilation|tutorial|reaction|interview|podcast|\bcover\b|\bmelody\b|\bremix\b|\bai\b|\bbeat\b|\bacapella\b|\blive\b|\bsession\b|\bacoustic\b|\bdemo\b|alt version|alternate version|lo.?fi|chill version|piano cover|reupload|fan made|fanmade|extended|가사|해석|歌詞|訳|vietsub|việt sub|lời bài hát)", re.I)
 
 
 def norm(s):
@@ -302,16 +304,18 @@ def is_official(i, artist):
     if artist and norm(artist) and (
         norm(artist) == nch or norm(artist) in nch or nch in norm(artist)):
         return True
-    return bool(i.get("channel_is_verified"))
+    return bool(i.get("channel_is_verified")) or nch in LABELS
 
 
 def download(url, workdir):
-    for _ in range(2):  # 1 lần thử lại: lỗi mạng/rate-limit thường tạm thời
+    for attempt in range(4):  # YouTube hay trả 403 tạm thời (m3u8); thử lại là được
         p = run(["yt-dlp", "-f", "ba[acodec=opus]/ba", "--no-playlist", "--no-warnings",
                  "-o", str(workdir / "%(id)s.%(ext)s"), url])
         files = [f for f in workdir.iterdir() if f.is_file()]
         if p.returncode == 0 and files:
             return files[0]
+        if attempt < 3:
+            time.sleep(2)
     return None
 
 
